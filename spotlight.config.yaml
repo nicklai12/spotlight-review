@@ -8,3 +8,7 @@ claude_session_dir: "~/.claude/projects"
 codex_session_dir: "~/.codex/sessions"
 cursor_workspace_dir: null  # null = 自動偵測
 max_session_lines: 5000
+
+# Share settings  # ADDED: share support
+share_public: true        # true = 公開 gist，false = secret gist  # ADDED: share support
+share_backend: "gist"     # 目前只支援 gist  # ADDED: share support

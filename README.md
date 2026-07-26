@@ -12,6 +12,7 @@
 - 風險審計：`audit()` 檢查 high risk session 的 LLM 摘要是否遺漏風險
 - 使用 OpenAI 模型產生 agent 行為摘要
 - 輸出結構化的 Markdown 報告，並支援 `--format pr`（GitHub PR 描述）與 `--format handoff`（工作交接備忘錄）
+- 一鍵分享：`--share` 將報告上傳至 GitHub Gist，輸出分享連結到 stderr
 - 執行日誌：每次執行狀態寫入 `~/.spotlight/runs.jsonl`
 - 週統計：`spotlight --stats` 顯示最近 7 天執行概況
 
@@ -67,6 +68,12 @@ curl -sSL https://raw.githubusercontent.com/nicklai12/spotlight-review/main/inst
 export OPENAI_API_KEY=your_key_here
 ```
 
+若要使用 `--share`，可選擇設定 GitHub token（沒有 token 會嘗試匿名上傳，但較容易被 GitHub 拒絕）：
+
+```bash
+export GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxx
+```
+
 然後在任意 git repo 執行：
 
 ```bash
@@ -78,6 +85,7 @@ spotlight --session /path/to/session.jsonl --source claude_code  # 直接指定 
 spotlight --format pr           # 輸出 GitHub PR 描述格式
 spotlight --format handoff      # 輸出工作交接備忘錄格式
 spotlight --dry-run             # 執行到解析與風險標記，不呼叫 LLM
+spotlight --share               # 將報告上傳至 GitHub Gist 並輸出分享連結
 spotlight --stats               # 顯示最近 7 天統計
 ```
 
@@ -141,9 +149,11 @@ claude_session_dir: "~/.claude/projects"  # Claude Code session log 目錄
 codex_session_dir: "~/.codex/sessions"    # Codex CLI session log 目錄
 cursor_workspace_dir: null        # Cursor workspaceStorage 目錄；null 會依 OS 自動偵測
 max_session_lines: 5000           # 單一 session 檔案行數上限
+share_public: true                # true = 公開 gist，false = secret gist
+share_backend: "gist"             # 目前只支援 gist
 ```
 
-`model` 會傳入 `summarize()`，`claude_session_dir` / `codex_session_dir` / `cursor_workspace_dir` 與 `max_session_lines` 會傳入 `preflight()` 與 `collect_session()`，`source` 控制 `collect_session()` 要使用的 adapter。
+`model` 會傳入 `summarize()`，`claude_session_dir` / `codex_session_dir` / `cursor_workspace_dir` 與 `max_session_lines` 會傳入 `preflight()` 與 `collect_session()`，`source` 控制 `collect_session()` 要使用的 adapter，`share_public` 與 `share_backend` 控制 `--share` 的上傳行為。
 
 ## 流水線說明
 
@@ -162,6 +172,7 @@ Spotlight 依以下 SOP 順序執行：
 8. `summarize()` — 把 `parse_output` 與 `risk_output` 送進 LLM，產生 JSON，欄位包含 `summary`、`changes`、`risks`、`next_actions`、`questions`、`files_touched`
 9. `audit()` — 驗證必填欄位、比對 `files_touched` 與實際檔案防幻覺、檢查 `changes` 項目品質，並確認 high risk session 的 `risks` 不為空
 10. `format_output()` / `format_pr()` / `format_handoff()` — 根據 `--format` 參數格式化為對應輸出
+11. `--share` 時：`agents/share.py` 的 `upload_report()` 將報告上傳至 GitHub Gist，分享連結輸出到 `stderr`；share 失敗不影響 exit code
 
 每個關鍵步驟都會透過 `log_run()` 寫入 `~/.spotlight/runs.jsonl`。任何非預期失敗都會印出錯誤訊息到 `stderr`，並以 exit code `1` 結束。
 
@@ -260,6 +271,7 @@ spotlight-review/
 │   ├── preflight.py       # 啟動前護欄
 │   ├── triage.py          # 複雜度評估
 │   ├── logger.py          # 執行日誌與週統計
+│   ├── share.py           # GitHub Gist 上傳
 │   ├── collect.py         # （legacy）git diff 收集，已不使用
 │   └── parse.py           # （legacy）diff 解析，已不使用
 ├── tests/                 # 單元測試

@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 
-def preflight(config: dict) -> None:
+def preflight(config: dict, share: bool = False) -> None:
     # Guard 1: environment integrity
     git_check = subprocess.run(
         ["git", "rev-parse", "--git-dir"], capture_output=True
@@ -31,3 +31,7 @@ def preflight(config: dict) -> None:
         raise ValueError(
             f"Session file is too large ({line_count} lines, limit: {limit})"
         )
+
+    if share:
+        message = "⚠️  --share 模式：報告將上傳至公開 GitHub Gist，請確認內容不含敏感資訊。\n"
+        os.write(2, message.encode("utf-8"))  # ADDED: --share warning

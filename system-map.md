@@ -30,10 +30,12 @@ flowchart TB
 
     subgraph External["外部服務"]
         OpenAI["OpenAI API\n(gpt-4o-mini 等)"]
+        GitHubGist["GitHub Gist API\n(--share)"]
     end
 
     subgraph Output["輸出"]
         Stdout["stdout\nMarkdown / PR / Handoff"]
+        ShareUrl["stderr\nShare URL"]
     end
 
     U -->|執行 spotlight| CLI
@@ -46,6 +48,9 @@ flowchart TB
     OpenAI -.->|生成摘要| Agents
     CLI -->|寫入| RunsLog
     CLI --> Stdout
+    CLI -.->|上傳報告| GitHubGist
+    GitHubGist -.->|回傳 URL| CLI
+    CLI --> ShareUrl
     Repo -.->|preflight 驗證 git| CLI
 ```
 
@@ -68,7 +73,12 @@ flowchart LR
     H --> I["audit()\n欄位與風險一致性稽核"]
     I -->|失敗| Z
     I --> K["format_output / format_pr / format_handoff()\n依 --format 格式化"]
-    K --> L["stdout 輸出\n寫入 runs.jsonl"]
+    K --> L{"--share?"}
+    L -->|是| M["agents/share.py\nupload_report()"]
+    M --> N["stderr 輸出 Share URL"]
+    L -->|否| O["stdout 輸出\n寫入 runs.jsonl"]
+    M --> O
+    N --> O
     E -->|warn| K
     style Z fill:#ffcccc
     style S fill:#fff2cc
@@ -94,6 +104,7 @@ flowchart LR
 | 摘要稽核 | `agents/audit.py` | 驗證必填欄位、比對 files_touched 與實際檔案、確認 high risk 有風險描述 |
 | 格式化輸出 | `agents/format.py` | 輸出 markdown / pr / handoff 三種格式 |
 | 執行日誌 | `agents/logger.py` | 寫入與讀取 `~/.spotlight/runs.jsonl`，支援 `--stats` |
+| Gist 分享 | `agents/share.py` | `--share` 時將報告上傳至 GitHub Gist |
 | Legacy（已不使用）| `agents/collect.py` / `agents/parse.py` | 早期基於 git diff 的收集與解析 |
 
 ---
@@ -172,6 +183,7 @@ spotlight-review/
 │   ├── preflight.py          # 啟動護欄
 │   ├── triage.py             # 複雜度評估
 │   ├── logger.py             # 執行日誌
+│   ├── share.py              # GitHub Gist 上傳
 │   ├── collect.py            # (legacy) git diff 收集
 │   └── parse.py              # (legacy) diff 解析
 ├── tests/                    # 單元測試
@@ -187,6 +199,7 @@ spotlight-review/
 | `openai` | 呼叫 OpenAI Chat Completions API |
 | `pyyaml` | 讀取 `spotlight.config.yaml` |
 | `git`（系統指令）| `preflight` 驗證是否在 git repository 內 |
+| GitHub Gist API | `--share` 上傳報告 |
 | `python` ≥ 3.10 | 使用 `list[dict]`、`dict \| None` 等語法 |
 
 ---
