@@ -10,6 +10,12 @@ LOG_FILE = LOG_DIR / "runs.jsonl"
 
 
 def log_run(entry: dict) -> None:
+    """Append a run entry to runs.jsonl.
+
+    The entry dict may include the following optional share-related fields:
+      - share_url (str | None): 分享連結，沒有 --share 時為 None  # ADDED: share support
+      - share_gist_id (str | None): Gist ID，沒有 --share 時為 None  # ADDED: share support
+    """
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with LOG_FILE.open("a", encoding="utf-8") as f:

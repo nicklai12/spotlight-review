@@ -22,6 +22,7 @@ Spotlight Review 是一款 CLI 工具，用於把 AI coding agent（Claude Code 
 | 指定 session 檔案 | `spotlight --session /path/to/session.jsonl --source claude_code` | 直接讀取指定檔案 |
 | 選擇輸出格式 | `spotlight --format {markdown\|pr\|handoff}` | 預設 `markdown` |
 | 不呼叫 LLM | `spotlight --dry-run` | 只執行收集、解析、風險標記，輸出 JSON |
+| 分享報告 | `spotlight --share` | 將報告上傳至 GitHub Gist，Share URL 輸出到 stderr |
 | 查看統計 | `spotlight --stats` | 顯示最近 7 天執行概況 |
 
 ### 2.2 Pipeline 階段
@@ -37,7 +38,8 @@ Spotlight Review 是一款 CLI 工具，用於把 AI coding agent（Claude Code 
 7. **summarize**（僅非 dry-run）：將結構化資料送入 LLM，產生 JSON 摘要。
 8. **audit**（僅非 dry-run）：驗證摘要欄位、比對 files_touched、檢查 high risk 一致性。
 9. **format**：依 `--format` 輸出對應格式。
-10. **logger**：每個關鍵步驟寫入 `~/.spotlight/runs.jsonl`。
+10. **share**（可選，`--share` 且非 `--dry-run`）：`agents/share.py` 將格式化後的報告上傳至 GitHub Gist，回傳 URL 輸出到 `stderr`；失敗不影響 exit code。
+11. **logger**：每個關鍵步驟寫入 `~/.spotlight/runs.jsonl`；`--share` 成功時額外記錄 `share_url` 與 `share_gist_id`。
 
 ---
 
@@ -139,6 +141,8 @@ Spotlight Review 是一款 CLI 工具，用於把 AI coding agent（Claude Code 
     "lines_delta": int,
     "audit_passed": bool | None,
     "error_msg": str,
+    "share_url": str | None,      # --share 成功時的 Gist URL
+    "share_gist_id": str | None,  # --share 成功時的 Gist ID
     # 其他透過 kwargs 帶入的欄位
 }
 ```
@@ -155,6 +159,7 @@ Spotlight Review 是一款 CLI 工具，用於把 AI coding agent（Claude Code 
 2. 環境變數 `OPENAI_API_KEY` 已設定。
 3. `claude_session_dir` 存在 `.jsonl` 檔案。
 4. 最新 session 檔案行數不超過 `max_session_lines`。
+5. 若 `--share`，在 stderr 輸出內容公開警告，但不中斷流程。
 
 > 目前實作只檢查 Claude Code session 目錄，無論 `--source` 設定為何。
 
@@ -263,15 +268,52 @@ Spotlight Review 是一款 CLI 工具，用於把 AI coding agent（Claude Code 
 | `pr` | GitHub PR 描述 | `# [feat]` / Summary / Changes / Risk Flags 🚩 / Reviewer Checklist ✅ / Open Questions ❓ |
 | `handoff` | 工作交接備忘錄 | 🎯 這次在做什麼 / ✅ 已完成 / ⚠️ 風險 / 📋 待辦 / ❓ 問題 / 📁 涉及的檔案 |
 
+### 5.9 share
+
+`agents/share.py` 提供 `upload_report()`，使用 Python 標準函式庫 `urllib.request` 呼叫 GitHub Gist API。
+
+```python
+def upload_report(
+    content: str,
+    fmt: str = "markdown",
+    public: bool = True,
+    token: str | None = None,
+) -> dict:
+    ...
+```
+
+回傳：
+
+```python
+{
+    "url": str,          # https://gist.github.com/{id}
+    "gist_id": str,      # Gist ID
+    "created_at": str,   # ISO 8601
+    "public": bool,      # 實際建立的公開狀態
+    "anonymous": bool,   # token 是否為 None
+}
+```
+
+失敗時拋出 `RuntimeError`。CLI 層 catch 後印出警告，不中斷主流程。
+
 ---
 
 ## 6. CLI Interface
 
 ```
-spotlight [-h] [--dry-run] [--source {auto,claude_code,codex,cursor}]
+spotlight [-h] [--dry-run] [--share] [--source {auto,claude_code,codex,cursor}]
           [--format {markdown,pr,handoff}] [--session SESSION_PATH]
           [--stats]
 ```
+
+### `--share` 行為
+
+- `--share` 會在 format 輸出後，將報告上傳至 GitHub Gist。
+- 使用 `config["share_public"]` 決定公開或 secret gist（預設 `true`，公開）。
+- 優先使用環境變數 `GITHUB_TOKEN`；未設定時嘗試匿名上傳。
+- Share URL 輸出到 `stderr`，不混入 stdout 的報告內容。
+- `--dry-run --share` 時，因 `--dry-run` 在 format 前即結束，不會執行 share。
+- Share 失敗（如 GitHub 回傳 403/422）只會印出警告到 `stderr`，不影響主流程 exit code（報告已正常輸出）。
 
 ### Exit Codes
 
@@ -297,6 +339,8 @@ claude_session_dir: "~/.claude/projects"
 codex_session_dir: "~/.codex/sessions"
 cursor_workspace_dir: null        # null = 依 OS 自動偵測
 max_session_lines: 5000           # 單一 session 行數上限
+share_public: true                # true = 公開 gist，false = secret gist
+share_backend: "gist"             # 目前只支援 gist
 ```
 
 ### 環境變數
@@ -304,6 +348,7 @@ max_session_lines: 5000           # 單一 session 行數上限
 | 變數 | 說明 |
 |------|------|
 | `OPENAI_API_KEY` | 必要。OpenAI API key。 |
+| `GITHUB_TOKEN` | 選用。GitHub personal access token（需 `gist` scope）。未設定時 `--share` 會嘗試匿名上傳，但較容易被 GitHub 拒絕。 |
 
 ---
 
@@ -350,7 +395,7 @@ python -m pytest
 
 測試覆蓋：
 
-- `test_preflight.py`：git / API key / session 大小 / session 不存在
+- `test_preflight.py`：git / API key / session 大小 / session 不存在 / share 警告
 - `test_audit.py`：欄位驗證、幻覺檔案、空 changes、high risk 一致性
 - `test_format_pr.py`：PR / handoff 格式區段與風險 emoji
 - `test_collect_session.py`：來源偵測與 adapter 分派
@@ -358,6 +403,7 @@ python -m pytest
 - `test_risk_flag.py`：風險規則
 - `test_triage.py`：複雜度評分
 - `test_logger.py`：日誌與統計
+- `test_share.py`：Gist 上傳成功/失敗、匿名/token、格式對應檔名、URL 驗證
 - adapter tests：`test_codex_adapter.py`、`test_cursor_adapter.py`
 
 ---
